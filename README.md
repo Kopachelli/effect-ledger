@@ -1,5 +1,7 @@
 # effect-ledger
 
+[![npm](https://img.shields.io/npm/v/effect-ledger)](https://www.npmjs.com/package/effect-ledger) [![minzip](https://img.shields.io/bundlephobia/minzip/effect-ledger)](https://bundlephobia.com/package/effect-ledger) [![zero dependencies](https://img.shields.io/badge/dependencies-0-brightgreen)](https://www.npmjs.com/package/effect-ledger?activeTab=dependencies)
+
 Framework-independent ledger for **external action outcomes**. It answers the question every automation eventually hits:
 
 > *"Did this operation actually happen — and what is safe to do next?"*
