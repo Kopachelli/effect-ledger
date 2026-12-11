@@ -23,4 +23,18 @@ export interface LedgerStore {
     expectStatuses: readonly OperationStatus[],
     patch: Partial<OperationRecord>,
   ): Promise<boolean>;
+
+  /**
+   * List records, optionally filtered. Optional but strongly recommended:
+   * without it there is no way to discover operations stuck in 'unknown'
+   * or with expired leases — the reconciliation loop cannot be built.
+   * Implementations may use a scan cap; return in createdAt order.
+   */
+  scan?(filter?: {
+    scope?: string;
+    statuses?: readonly OperationStatus[];
+    /** Only records whose lease expired before this time (epoch ms). */
+    leaseExpiredBefore?: number;
+    limit?: number;
+  }): Promise<OperationRecord[]>;
 }

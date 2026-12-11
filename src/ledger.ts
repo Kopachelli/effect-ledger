@@ -54,6 +54,13 @@ export interface Ledger {
   ): Promise<Outcome<TResult>>;
   reconcile<TInput>(options: ReconcileOptions<TInput>): Promise<Outcome>;
   get(scope: string, operationId: string): Promise<OperationRecord | null>;
+  /**
+   * Operations needing attention: status 'unknown', or 'pending' with an
+   * expired lease. This is the discovery half of the reconciliation loop —
+   * without it there is no way to find what to reconcile. Requires the
+   * store to implement scan(); throws otherwise.
+   */
+  unresolved(scope?: string, now?: () => number): Promise<OperationRecord[]>;
 }
 
 export interface LedgerOptions {
@@ -331,6 +338,18 @@ export function createLedger(options: LedgerOptions): Ledger {
 
     get(scope, operationId) {
       return store.get(scope, operationId);
+    },
+
+    async unresolved(scope, now) {
+      if (!store.scan) {
+        throw new Error('LedgerStore does not implement scan() — cannot list unresolved operations.');
+      }
+      const t = (now ?? Date.now)();
+      const [unknown, expiredPending] = await Promise.all([
+        store.scan({ scope, statuses: ['unknown'] }),
+        store.scan({ scope, statuses: ['pending'], leaseExpiredBefore: t }),
+      ]);
+      return [...unknown, ...expiredPending].sort((a, b) => a.createdAt - b.createdAt);
     },
   };
 }

@@ -41,4 +41,22 @@ export class MemoryStore implements LedgerStore {
     rec.updatedAt = patch.updatedAt ?? Date.now();
     return true;
   }
+
+  async scan(filter: {
+    scope?: string;
+    statuses?: readonly OperationStatus[];
+    leaseExpiredBefore?: number;
+    limit?: number;
+  } = {}): Promise<OperationRecord[]> {
+    let out = [...this.records.values()];
+    if (filter.scope !== undefined) out = out.filter((r) => r.scope === filter.scope);
+    if (filter.statuses) out = out.filter((r) => filter.statuses!.includes(r.status));
+    if (filter.leaseExpiredBefore !== undefined) {
+      const cutoff = filter.leaseExpiredBefore;
+      out = out.filter((r) => r.leaseExpiresAt !== 0 && r.leaseExpiresAt < cutoff);
+    }
+    out.sort((a, b) => a.createdAt - b.createdAt);
+    if (filter.limit !== undefined) out = out.slice(0, filter.limit);
+    return out.map((r) => structuredClone(r));
+  }
 }

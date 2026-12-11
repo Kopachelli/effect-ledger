@@ -187,3 +187,43 @@ test('sqlite: fingerprint mismatch rejected', async () => {
   );
   store.close();
 });
+
+test('restart clears the previous error in sqlite store (undefined-patch bug)', async () => {
+  const store = new SqliteStore(':memory:');
+  const ledger = createLedger({ store });
+  const adapter = { run: async () => { const e = new Error('transient'); throw e; } };
+  await ledger.execute({ scope: 's', operationId: 'op-err', adapter, input: { n: 1 }, restart: false });
+  // force into failed state via definitive error
+  const definitiveAdapter = { run: async () => { const e = new Error('nope'); (e as any).definitive = true; throw e; } };
+  await ledger.execute({ scope: 's', operationId: 'op-def', adapter: definitiveAdapter, input: { n: 1 } });
+  const before = await ledger.get('s', 'op-def');
+  assert.ok(before?.error, 'error should be recorded');
+  // restart with success — error must be cleared, not preserved
+  const goodAdapter = { run: async () => 'done' };
+  const out = await ledger.execute({ scope: 's', operationId: 'op-def', adapter: goodAdapter, input: { n: 1 }, restart: true });
+  assert.equal(out.status, 'succeeded');
+  const after = await ledger.get('s', 'op-def');
+  assert.equal(after?.error, undefined, 'stale error must not survive restart');
+});
+
+test('unresolved() finds unknown and expired-pending operations', async () => {
+  const store = new MemoryStore();
+  const ledger = createLedger({ store, leaseMs: 20 });
+  const flaky = { run: async () => { throw new Error('network-timeout'); } };
+  await ledger.execute({ scope: 's', operationId: 'u1', adapter: flaky, input: { n: 1 } });
+  const list = await ledger.unresolved('s');
+  assert.equal(list.length, 1);
+  assert.equal(list[0].operationId, 'u1');
+  assert.equal(list[0].status, 'unknown');
+});
+
+test('sqlite scan() filters by status and scope', async () => {
+  const store = new SqliteStore(':memory:');
+  const ledger = createLedger({ store });
+  const ok = { run: async () => 'fine' };
+  await ledger.execute({ scope: 's1', operationId: 'a', adapter: ok, input: { n: 1 } });
+  await ledger.execute({ scope: 's2', operationId: 'b', adapter: ok, input: { n: 1 } });
+  const rows = await store.scan!({ scope: 's1' });
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].operationId, 'a');
+});

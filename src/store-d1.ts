@@ -15,6 +15,7 @@ export interface D1PreparedStatement {
   bind(...values: unknown[]): D1PreparedStatement;
   run(): Promise<D1RunResult>;
   first<T = Record<string, unknown>>(): Promise<T | null>;
+  all<T = Record<string, unknown>>(): Promise<{ results?: T[] }>;
 }
 export interface D1DatabaseLike {
   prepare(query: string): D1PreparedStatement;
@@ -120,10 +121,15 @@ export class D1Store implements LedgerStore {
     const sets: string[] = [];
     const values: (string | number | null)[] = [];
     for (const [field, column] of Object.entries(PATCH_COLUMNS)) {
+      if (!(field in patch)) continue;
       const v = (patch as Record<string, unknown>)[field];
-      if (v === undefined) continue;
       sets.push(`${column} = ?`);
-      values.push(field === "result" || field === "error" ? (v === null ? null : JSON.stringify(v)) : (v as string | number));
+      if (field === "result" || field === "error") {
+        values.push(v === undefined || v === null ? null : JSON.stringify(v));
+      } else {
+        if (v === undefined) { sets.pop(); continue; }
+        values.push(v as string | number);
+      }
     }
     if (sets.length === 0) return false;
     const placeholders = expectStatuses.map(() => "?").join(", ");
@@ -135,5 +141,27 @@ export class D1Store implements LedgerStore {
       .bind(...values, scope, operationId, expectAttemptId, ...expectStatuses)
       .run();
     return (res.meta?.changes ?? 0) > 0;
+  }
+
+  async scan(filter: {
+    scope?: string;
+    statuses?: readonly OperationStatus[];
+    leaseExpiredBefore?: number;
+    limit?: number;
+  } = {}): Promise<OperationRecord[]> {
+    const where: string[] = [];
+    const values: (string | number)[] = [];
+    if (filter.scope !== undefined) { where.push("scope = ?"); values.push(filter.scope); }
+    if (filter.statuses && filter.statuses.length) {
+      where.push(`status IN (${filter.statuses.map(() => "?").join(", ")})`);
+      values.push(...filter.statuses);
+    }
+    if (filter.leaseExpiredBefore !== undefined) {
+      where.push("lease_expires_at != 0 AND lease_expires_at < ?");
+      values.push(filter.leaseExpiredBefore);
+    }
+    const sql = `SELECT * FROM effect_ledger${where.length ? " WHERE " + where.join(" AND ") : ""} ORDER BY created_at ASC${filter.limit !== undefined ? " LIMIT " + Math.floor(filter.limit) : ""}`;
+    const rows = await this.db.prepare(sql).bind(...values).all<Row>();
+    return (rows.results ?? []).map(toRecord);
   }
 }

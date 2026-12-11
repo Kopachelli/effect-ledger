@@ -40,6 +40,19 @@ if (outcome.status === 'unknown') {
 | Provider exposes status lookup | `reconcile()` resolves `unknown`/`pending` records |
 | Provider offers neither | Record stays `unknown`; the decision stays with your policy |
 
+### Reconciliation loop
+
+Stuck `unknown`/`pending` records are discoverable — every store implements `scan()`:
+
+```ts
+const stuck = await ledger.unresolved({ scope: tenantId, since: yesterday });
+for (const rec of stuck) {
+  await ledger.reconcile({ scope: tenantId, operationId: rec.operationId, adapter });
+}
+```
+
+`scan(filter)` returns records matching `status` / `since` filters (both optional, combined with AND). `ledger.unresolved(filter)` is the convenience wrapper for `status in ('unknown','pending')` — everything a restart-recovery loop needs. Memory and SQLite stores order by creation time; D1 returns rows in index order.
+
 ## How it compares
 
 See [docs/COMPARISON.md](docs/COMPARISON.md) for an honest feature-by-feature
@@ -93,7 +106,7 @@ interface ActionAdapter {
 - `SqliteStore` — durable, via Node's built-in `node:sqlite` (Node ≥ 22.13). Pass `':memory:'` or a file path. On Node 22 it prints an experimental warning; pin your Node version.
 - `D1Store` — Cloudflare D1 (SQLite at the edge). Apply `D1_SCHEMA_SQL` once, then `new D1Store(env.DB)`. Uses a structural `D1DatabaseLike` interface — no `@cloudflare/workers-types` dependency needed.
 
-Implement `LedgerStore` for your own database — the contract is three methods (`get`, `insert`, `updateIf`), and `updateIf` must be an atomic conditional write.
+Implement `LedgerStore` for your own database — the contract is four methods (`get`, `insert`, `updateIf`, `scan`), and `updateIf` must be an atomic conditional write.
 
 ## Development
 

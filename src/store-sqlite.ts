@@ -109,12 +109,14 @@ export class SqliteStore implements LedgerStore {
     const sets: string[] = [];
     const values: (string | number | null)[] = [];
     for (const [field, column] of Object.entries(columns)) {
+      if (!(field in patch)) continue;
       const v = (patch as Record<string, unknown>)[field];
-      if (v === undefined) continue;
       sets.push(`${column} = ?`);
       if (field === 'result' || field === 'error') {
-        values.push(v === null ? null : JSON.stringify(v));
+        // undefined means "clear the column" — restart patches rely on it.
+        values.push(v === undefined || v === null ? null : JSON.stringify(v));
       } else {
+        if (v === undefined) { sets.pop(); continue; }
         values.push(v as string | number);
       }
     }
@@ -133,6 +135,28 @@ export class SqliteStore implements LedgerStore {
         ...expectStatuses,
       );
     return Number(res.changes) > 0;
+  }
+
+  async scan(filter: {
+    scope?: string;
+    statuses?: readonly OperationStatus[];
+    leaseExpiredBefore?: number;
+    limit?: number;
+  } = {}): Promise<OperationRecord[]> {
+    const where: string[] = [];
+    const values: (string | number)[] = [];
+    if (filter.scope !== undefined) { where.push('scope = ?'); values.push(filter.scope); }
+    if (filter.statuses && filter.statuses.length) {
+      where.push(`status IN (${filter.statuses.map(() => '?').join(', ')})`);
+      values.push(...filter.statuses);
+    }
+    if (filter.leaseExpiredBefore !== undefined) {
+      where.push('lease_expires_at != 0 AND lease_expires_at < ?');
+      values.push(filter.leaseExpiredBefore);
+    }
+    const sql = `SELECT * FROM action_ledger${where.length ? ' WHERE ' + where.join(' AND ') : ''} ORDER BY created_at ASC${filter.limit !== undefined ? ' LIMIT ' + Math.floor(filter.limit) : ''}`;
+    const rows = this.db.prepare(sql).all(...values) as unknown as Row[];
+    return rows.map(toRecord);
   }
 
   /** Close the underlying database. */
