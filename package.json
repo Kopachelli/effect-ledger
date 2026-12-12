@@ -9,7 +9,11 @@
     "reliability",
     "agents",
     "mcp",
-    "outbox"
+    "outbox",
+    "exactly-once",
+    "cloudflare-workers",
+    "d1",
+    "sqlite"
   ],
   "type": "module",
   "main": "./dist/cjs/index.js",
