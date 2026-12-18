@@ -47,13 +47,17 @@ if (outcome.status === 'unknown') {
 Stuck `unknown`/`pending` records are discoverable — every store implements `scan()`:
 
 ```ts
-const stuck = await ledger.unresolved({ scope: tenantId, since: yesterday });
+const stuck = await ledger.unresolved(tenantId); // unknown + lease-expired pending, oldest first
 for (const rec of stuck) {
   await ledger.reconcile({ scope: tenantId, operationId: rec.operationId, adapter });
 }
 ```
 
-`scan(filter)` returns records matching `status` / `since` filters (both optional, combined with AND). `ledger.unresolved(filter)` is the convenience wrapper for `status in ('unknown','pending')` — everything a restart-recovery loop needs. Memory and SQLite stores order by creation time; D1 returns rows in index order.
+`ledger.unresolved(scope?, now?)` takes the scope as a plain positional string — omit it to scan every scope in the store. It returns `unknown` records plus `pending` records whose lease already expired, sorted by creation time. `reconcile({ scope, operationId, input?, adapter })` then asks the provider what actually happened through the adapter's `lookup()` and settles the record accordingly; without a `lookup` the record stays `unknown` and the decision stays with your policy.
+
+When the provider reports the effect still executing, `reconcile` extends the lease by 60s so the record does not look abandoned. Long-running provider work (batch jobs, renders) can raise that with `extendLeaseMs` — otherwise the operation re-enters the unresolved list a minute after the provider confirmed it is alive.
+
+The stores expose the lower-level `scan({ scope?, statuses?, leaseExpiredBefore?, limit? })` for custom recovery queries — `unresolved()` is the convenience wrapper covering the standard recovery loop. Memory and SQLite stores order by creation time; D1 returns rows in index order.
 
 ## How it compares
 

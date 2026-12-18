@@ -81,6 +81,14 @@ export interface ReconcileOptions<TInput = unknown> {
   input?: TInput;
   adapter: Pick<ActionAdapter<TInput, unknown>, 'lookup'>;
   now?: () => number;
+  /**
+   * Lease extension applied when the provider reports the effect is still
+   * executing, in ms. Default 60_000 — fine for request/response effects.
+   * Raise it for long-running provider work (batch jobs, video renders) so
+   * the record does not re-enter the unresolved list a minute after the
+   * provider confirmed it is alive.
+   */
+  extendLeaseMs?: number;
 }
 
 export type OutcomeStatus = 'succeeded' | 'failed' | 'unknown' | 'in-progress';

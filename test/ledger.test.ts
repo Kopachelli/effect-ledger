@@ -217,6 +217,21 @@ test('unresolved() finds unknown and expired-pending operations', async () => {
   assert.equal(list[0].status, 'unknown');
 });
 
+test('reconcile pending verdict extends the lease by extendLeaseMs', async () => {
+  const store = new MemoryStore();
+  const ledger = createLedger({ store });
+  const flaky = { run: async () => { throw new Error('network-timeout'); } };
+  await ledger.execute({ scope: 's', operationId: 'p1', adapter: flaky, input: { n: 1 } });
+  const t0 = 1_000_000;
+  const lookup = { lookup: async () => ({ status: 'pending' as const }) };
+  const out = await ledger.reconcile({ scope: 's', operationId: 'p1', adapter: lookup, now: () => t0 });
+  assert.equal(out.status, 'in-progress');
+  assert.equal(out.record.leaseExpiresAt, t0 + 60_000); // default extension
+
+  const out2 = await ledger.reconcile({ scope: 's', operationId: 'p1', adapter: lookup, now: () => t0, extendLeaseMs: 30 * 60_000 });
+  assert.equal(out2.record.leaseExpiresAt, t0 + 30 * 60_000); // long-running provider work
+});
+
 test('sqlite scan() filters by status and scope', async () => {
   const store = new SqliteStore(':memory:');
   const ledger = createLedger({ store });

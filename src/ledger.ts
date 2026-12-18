@@ -323,7 +323,7 @@ export function createLedger(options: LedgerOptions): Ledger {
         // Provider confirms the effect is still executing. Extend the
         // lease window modestly so the record does not look abandoned.
         await store.updateIf(rec.scope, rec.operationId, rec.attemptId, LIVE, {
-          leaseExpiresAt: now() + 60_000,
+          leaseExpiresAt: now() + (opts.extendLeaseMs ?? 60_000),
           updatedAt: now(),
         });
         const current = await store.get(rec.scope, rec.operationId);
